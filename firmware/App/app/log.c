@@ -43,3 +43,11 @@ void mprintf_to(unsigned to, const char *fmt, ...)
     vprint_to(to, fmt, ap);
     va_end(ap);
 }
+
+// Signed centi-units as "-1.23" (mprintf has no %f).
+void log_fmt_2dp(char *out, size_t size, float v)
+{
+    long t = (long)(v * 100.0f + (v >= 0.0f ? 0.5f : -0.5f));
+    unsigned long a = (unsigned long)(t < 0 ? -t : t);
+    snprintf(out, size, "%s%lu.%02lu", t < 0 ? "-" : "", a / 100u, a % 100u);
+}
