@@ -1,4 +1,4 @@
-// ESC PWM on TIM3 CH1..CH4 (PA6, PA7, PB0, PB1), 1 us/tick. The only code that writes the CCRs.
+// ESC PWM on TIM3 CH1..CH4 (PC6, PC7, PC8, PC9), 1 us/tick. The only code that writes the CCRs.
 #pragma once
 
 #include <stdbool.h>
@@ -18,7 +18,7 @@ void pwm_esc_stop(void);
 // Any context, including fault handlers: forces ESC_STOP_US by direct register writes.
 void esc_emergency_stop(void);
 
-// Called from the TIM7 HAL-tick ISR (NVIC 0, above BASEPRI masking): if motors are commanded above
+// Called from the TIM6 HAL-tick ISR (NVIC 0, above BASEPRI masking): if motors are commanded above
 // stop and pwm_esc_write_us() has not run for ESC_WD_TIMEOUT_MS (task_ctrl stalled), force stop.
 #define ESC_WD_TIMEOUT_MS 50u
 void pwm_esc_watchdog_1ms(void);
