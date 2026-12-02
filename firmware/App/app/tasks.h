@@ -1,7 +1,7 @@
 // The three RTOS tasks (PLAN §4.2): task_ctrl (Realtime), task_slow (High), task_telem (BelowNormal).
 #pragma once
 
-void task_ctrl(void const *argument);   // woken by the IMU ISR every 3 samples: calibration, attitude KF
+void task_ctrl(void const *argument);   // woken by the IMU ISR every 4 samples: calibration, attitude KF
 void task_slow(void const *argument);   // ~100 Hz: altitude, ToF, baro, mag, RC (later milestones)
 void task_telem(void const *argument);  // 50 Hz: telemetry, commands, logs; the only USB transmitter
 

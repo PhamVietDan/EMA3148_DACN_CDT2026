@@ -2,8 +2,6 @@
 Debug/
 Release/
 build/
-EWARM/settings/
-EWARM/Project/
 *.o
 *.obj
 *.elf
@@ -33,8 +31,9 @@ gcs/logs/
 # Third-party books (copyrighted; titles listed in README)
 docs/*.pdf
 
-# Old firmware before the rewrite (kept locally, read-only)
-drone_stm32f405rgt6/
+# Local working files (not part of the project)
+CLAUDE.md
+commit_phan_cong.ps1
 
 # OS generated
 Thumbs.db

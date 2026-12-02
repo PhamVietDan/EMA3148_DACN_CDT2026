@@ -76,11 +76,11 @@ typedef struct {
 } imu_stats_t;
 
 typedef struct {
-    int32_t init_status;  // bmi323_status_t; 1 = not run yet
-    uint16_t chip_id;
-    uint16_t err_reg;
-    uint16_t acc_conf;
-    uint16_t gyr_conf;
+    int32_t init_status;  // icm42688_status_t; 1 = not run yet
+    uint16_t chip_id;     // WHO_AM_I (0x47)
+    uint16_t pwr_mgmt;    // PWR_MGMT0 read back
+    uint16_t acc_conf;    // ACCEL_CONFIG0
+    uint16_t gyr_conf;    // GYRO_CONFIG0
 } imu_info_t;
 
 typedef struct {

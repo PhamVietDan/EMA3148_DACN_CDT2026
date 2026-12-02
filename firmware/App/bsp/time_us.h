@@ -1,10 +1,11 @@
-// Cycle-accurate time from DWT->CYCCNT (168 MHz). Wraps every ~25.5 s: only use uint32 differences.
+// Cycle-accurate time from DWT->CYCCNT (CPU clock, 400 MHz on the H743). Wraps every ~10.7 s: only use uint32
+// differences.
 #pragma once
 
 #include <stdint.h>
 #include "main.h"
 
-#define TIME_CYCLES_PER_US 168u
+#define TIME_CYCLES_PER_US 400u  // SYSCLK 400 MHz, D1CPRE /1 (main.c SystemClock_Config)
 
 void time_init(void);
 
