@@ -65,6 +65,21 @@ static void restart(alt_est_t *e, float tof_corr, uint32_t now_ms)
     e->tof_prev_ms = now_ms;
 }
 
+// One more gate-rejected frame; returns the length of the run of rejections that agree within
+// ALT_RESYNC_SPREAD. A frame outside the spread starts a new run.
+static uint32_t reject_run(alt_est_t *e, float z_meas)
+{
+    if (e->rejects == 0u || fmaxf(e->rej_max, z_meas) - fminf(e->rej_min, z_meas) > ALT_RESYNC_SPREAD) {
+        e->rejects = 0u;
+        e->rej_min = z_meas;
+        e->rej_max = z_meas;
+    } else {
+        e->rej_min = fminf(e->rej_min, z_meas);
+        e->rej_max = fmaxf(e->rej_max, z_meas);
+    }
+    return ++e->rejects;
+}
+
 static float snap_terrain(float h)
 {
     return (fabsf(h) < ALT_TERRAIN_SNAP) ? 0.0f : h;
@@ -109,9 +124,10 @@ static alt_event_t tof_step(alt_est_t *e, const alt_cfg_t *c, float tof_corr, bo
         } else if (alt_kf_update(&e->kf, tof_corr + e->h_terrain, c->sigma_tof, ALT_GATE_SQ)) {
             e->rejects = 0;
             e->src = ALT_SRC_TOF;
-        } else if ((level || !steps_on) && ++e->rejects >= ALT_RESYNC_N) {
+        } else if ((level || !steps_on) && reject_run(e, tof_corr + e->h_terrain) >= ALT_RESYNC_N) {
             // A steady ToF the filter keeps rejecting while level: z has drifted (accelerometer), the floor has
-            // not. Tilted, the beam may be on something off to the side: never restart z from that.
+            // not. Tilted, the beam may be on something off to the side: never restart z from that. Scattered
+            // readings (a glitching sensor) never get this far (reject_run).
             float z_meas = tof_corr + e->h_terrain;
             *ev_val = z_meas - e->kf.z;
             alt_kf_init(&e->kf, z_meas, ALT_P0, ALT_P0);

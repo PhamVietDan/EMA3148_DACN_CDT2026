@@ -5,8 +5,7 @@
 
 #include "bsp/time_us.h"
 #include "bsp/trace.h"
-#include "main.h"
-#include "spi.h"
+#include "bsp/board_h7.h"
 
 static const uint8_t *stream_tx;
 static uint8_t *stream_rx;

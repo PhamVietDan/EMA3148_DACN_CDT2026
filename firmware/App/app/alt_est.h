@@ -63,7 +63,16 @@ typedef struct {
 #define ALT_CONFIRM_MS      100u
 #define ALT_TERRAIN_SNAP    0.03f  // |h_terrain| below this after a step -> 0
 #define ALT_GATE_SQ         9.0f   // (innovation)^2 / S
-#define ALT_RESYNC_N        10u    // consecutive gate rejections (~0.1 s) before restarting z from ToF
+// Consecutive gate rejections before restarting z from ToF. 10 (0.1 s) on the F405 (accel saturation made z
+// drift fast). H743 flight 2026-11-23 14:06: a steady ToF error of +18 cm (0.95-1.00 m at a real 0.79 m) for
+// ~0.25 s restarted z, Alt Hold dipped 5 cm. 25 frames (0.25 s, after up to ALT_SPIKE_N held frames: ~0.4 s in
+// all). Still recovers the F405 case of a -2 m/s^2 accel bias within 0.5 m (tests/test_alt.c test_accel_bias);
+// the ICM-42688 at +-16 g has not shown such a bias.
+#define ALT_RESYNC_N        25u
+// ... and only when those rejected frames agree with each other (spread within this): a steady ToF means z has
+// drifted, a scattered one is a sensor glitch. Flight 2026-11-21 (H743): ~0.2 s of ToF readings 2.09 / 1.30 /
+// 1.74 m at a real 0.4 m restarted z at 2.5 m, Alt Hold dropped out (> 1 m off) and the stick throttle climbed.
+#define ALT_RESYNC_SPREAD   0.15f
 // Short ToF spikes (2026-11-16 logs 12:24-12:31: +9..+25 cm for < 60 ms, a few per minute in Alt Hold; the 3 sigma
 // gate is ~16 cm so most passed and pushed z up 1-2 cm each). A frame further than ALT_SPIKE_M from the predicted
 // z is held back, up to ALT_SPIKE_N frames in a row (~80 ms at 100 Hz); still off after that: a real change, the
@@ -76,8 +85,11 @@ typedef struct {
 #define ALT_STEP_RATE       1.0f   // m/s: 1 cm per 10 ms frame
 #define ALT_STEP_RECENT     3u     // frames: a run goes on while these together still move fast...
 #define ALT_STEP_AVG        0.5f   // ...at this x ALT_STEP_RATE (the same way as the run)
+// H743 flight 2026-11-21 18:12 (ALTRAW at 0.8 m): spikes of +10..+40 cm lasting 50-200 ms, a few per minute;
+// those longer than 8 frames still reached the Kalman and moved z 1.5-2.5 cm (Alt Hold then dipped). 15 frames
+// (150 ms): the accelerometer alone drifts well under 1 cm in that time.
 #define ALT_SPIKE_M         0.06f
-#define ALT_SPIKE_N         8u
+#define ALT_SPIKE_N         15u
 #define ALT_P0              0.01f  // (0.1 m)^2 and (0.1 m/s)^2
 #define ALT_STEP_TILT_RAD   0.1745329f  // 10 deg: above this a ToF jump is a tilted beam, never a terrain step
 #define ALT_REST_BAND       0.03f  // m, ToF within this of the rest level (ToF at init / arming)...
@@ -104,7 +116,8 @@ typedef struct {
     float new_level;
     uint32_t confirm_n, confirm_start_ms;
     uint32_t rejects;
-    uint32_t spike_n;        // consecutive frames held back as a spike (ALT_SPIKE_*)
+    float rej_min, rej_max;  // m, spread of the current run of rejected frames (ALT_RESYNC_SPREAD)
+    uint32_t spike_n;       // consecutive frames held back as a spike (ALT_SPIKE_*)
     float jump_sum;          // m, run of fast ToF change not explained by vz (ALT_STEP_RATE)
     float jump_t;            // s, run length; 0: no run
     float recent_jump[ALT_STEP_RECENT], recent_tof[ALT_STEP_RECENT];  // last frames' jumps / ToF changes

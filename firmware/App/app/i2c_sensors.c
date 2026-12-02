@@ -8,7 +8,7 @@
 #include "app/shared_state.h"
 #include "drivers/dps310.h"
 #include "drivers/ist8310.h"
-#include "i2c.h"
+#include "bsp/board_h7.h"
 #include "lib/filter.h"
 #include "lib/mathx.h"
 

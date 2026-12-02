@@ -1,4 +1,4 @@
-// Per-sample IMU processing in the DMA-complete ISR (3200 Hz); wakes task_ctrl every 3rd sample.
+// Per-sample IMU processing in the DMA-complete ISR (4000 Hz); wakes task_ctrl every 4th sample.
 #include "app/imu_pipeline.h"
 
 #include "FreeRTOS.h"
@@ -7,10 +7,10 @@
 #include "app/config.h"
 #include "app/shared_state.h"
 #include "bsp/spi_imu.h"
-#include "drivers/bmi323.h"
+#include "drivers/icm42688.h"
 #include "lib/filter.h"
 
-static uint8_t burst_rx[BMI323_BURST_LEN];
+static uint8_t burst_rx[ICM42688_BURST_LEN];
 static uint32_t ctrl_divider;
 
 static const int axis_src[3] = CFG_IMU_AXIS_SRC;
@@ -22,7 +22,7 @@ static pt1_t acc_lpf[3];
 static biquad_t gyro_notch[3];
 static bool notch_on;
 
-// ~2-3 µs per sample: decode, remap to body FRD, low-pass. Bias is removed in task_ctrl
+// ~2-3 Âµs per sample: decode, remap to body FRD, low-pass. Bias is removed in task_ctrl
 // (the filters have unity DC gain, so subtracting after filtering is equivalent).
 static void on_burst(uint32_t t_cyc, const uint8_t *rx, spi_imu_burst_status_t status)
 {
@@ -36,11 +36,15 @@ static void on_burst(uint32_t t_cyc, const uint8_t *rx, spi_imu_burst_status_t s
     }
 
     float gyro_s[3], acc_s[3];
-    uint8_t clip = bmi323_decode_burst(rx, gyro_s, acc_s);
-    if (clip & BMI323_CLIP_ACC) {
+    uint8_t clip = icm42688_decode_burst(rx, gyro_s, acc_s);
+    if (clip & ICM42688_INVALID) {
+        g_imu_stats.spi_errors++;  // -32768: no valid data (sensor not running)
+        return;
+    }
+    if (clip & ICM42688_CLIP_ACC) {
         g_imu_stats.acc_clips++;
     }
-    if (clip & BMI323_CLIP_GYRO) {
+    if (clip & ICM42688_CLIP_GYRO) {
         g_imu_stats.gyro_clips++;
     }
     g_imu_sample.t_cyc = t_cyc;
@@ -104,5 +108,5 @@ void imu_pipeline_start(float gyro_lpf_hz, float acc_lpf_hz)
 {
     init_filters(gyro_lpf_hz, acc_lpf_hz);
     ctrl_divider = 0;
-    spi_imu_stream_start(bmi323_burst_tx(), burst_rx, BMI323_BURST_LEN, on_burst);
+    spi_imu_stream_start(icm42688_burst_tx(), burst_rx, ICM42688_BURST_LEN, on_burst);
 }

@@ -197,6 +197,8 @@ def read_a_lines(path):
             p = rec[1].split(",")
             if len(p) == 15:
                 p.append("0")  # older firmware: no armed column
+            if len(p) in (17, 19):
+                p = p[:16]  # H743 2026-11-23+: ToF quality (+ baro_new, baro_alt) at the end, not replayed
             if len(p) != 16:
                 continue
             try:
