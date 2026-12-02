@@ -1,4 +1,4 @@
-// MTF-01P optical flow / ToF on USART2 (PA2 TX, PA3 RX), 115200 8N1 from the .ioc. RX by circular DMA
+// MTF-01P optical flow / ToF on USART1 (PA9 TX, PA10 RX), 115200 8N1 (board_h7.c). RX by circular DMA
 // (DMA1_Stream5, set up by CubeMX); the reader polls the DMA position, so no RX callback is needed.
 #pragma once
 
