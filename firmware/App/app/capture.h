@@ -12,7 +12,7 @@
 #define CAP_RECORDS     1280u  // x 40 B = 51 KB of SRAM
 #define CAP_DECIM_MIN   1u
 #define CAP_DECIM_MAX   8u
-#define CAP_DECIM_DEFAULT 4u   // ~265 Hz, ~4.8 s
+#define CAP_DECIM_DEFAULT 4u   // 250 Hz, ~5.1 s
 
 typedef enum { CAP_IDLE, CAP_RECORDING, CAP_DONE } cap_state_t;
 

@@ -58,6 +58,10 @@ CAPTURE_HEADER = ("C,i,dt_us,p,q,r,p_sp,q_sp,r_sp,P_roll,I_roll,D_roll,P_pitch,I
 ESC_STOP_US, ESC_SPAN_US = 900, 1100
 MOTOR_POS = ["(trước-phải)", "(sau-trái)", "(trước-trái)", "(sau-phải)"]  # PLAN §7.6 M1..M4
 
+# B line (H743 firmware, App/app/tasks.c send_battery), 2 Hz: B,vbat_mv,state,alarm_mv
+# state 0 = no pack (USB power only), 1 = ok, 2 = low (the drone's buzzer is sounding the alarm).
+BAT_STALE_S = 3.0         # no B line for this long: show "---" (F405 firmware never sends it)
+
 HISTORY_LEN = 50 * 20     # 20 s of T lines at 50 Hz
 REFRESH_MS = 50           # 20 Hz redraw is plenty for a 50 Hz signal
 DEFAULT_Y_RANGE = 30.0    # deg
@@ -68,6 +72,9 @@ LOG_DIR = pathlib.Path(__file__).resolve().parent / "logs"
 R_HEADER_LEN = 11
 RC_CHANGE_THRESHOLD = 40   # raw units; sticks jitter a few counts, switches jump hundreds
 RC_HIGHLIGHT_S = 1.5
+# CH6 mode switch, as App/app/config.h: raw < CFG_RC_SW_LOW_MAX (600) = switch up = Alt Hold requested.
+CH6_INDEX = 5
+CH6_ALT_MAX = 600
 
 
 class SerialReader(threading.Thread):
@@ -403,6 +410,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.arm_label = QtWidgets.QLabel("DISARMED")
         self.arm_label.setStyleSheet(big + "color: white; background: #2e7d32; padding: 2px 12px;")
         nums.addWidget(self.arm_label)
+        nums.addSpacing(20)
+        self.bat_label = QtWidgets.QLabel("Pin ---")
+        self.bat_label.setMinimumWidth(260)
+        self.bat_label.setAlignment(QtCore.Qt.AlignCenter)
+        nums.addWidget(self.bat_label)
+        self.bat = None          # (volts, state, alarm volts) of the last B line
+        self.bat_rx = None       # time.monotonic() of the last B line
+        self.bat_shown = None    # last text + style, to avoid restyling every tick
+        self._update_bat_view()
         nums.addSpacing(30)
         nums.addWidget(self.roll_label)
         nums.addSpacing(60)
@@ -836,6 +852,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rc_status.setText(
             f"{state}  | {fps} khung/s  tuổi {age} ms  lỗi khung {bad}  lỗi UART {errs}  mất khung {lost}"
             f"  | roll {roll:+.2f}  pitch {pitch:+.2f}  yaw {yaw:+.2f}  ga {thr:.2f}")
+        self.rc_ch6 = v[R_HEADER_LEN + CH6_INDEX] if valid else None
         now = time.monotonic()
         for i, raw in enumerate(v[R_HEADER_LEN:]):
             if self.rc_last[i] is not None and abs(raw - self.rc_last[i]) >= RC_CHANGE_THRESHOLD:
@@ -1113,6 +1130,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self._handle_rc(line.split(","))
         elif line.startswith("G,"):
             self._handle_gps(line.split(","))
+        elif line.startswith("B,"):
+            self._handle_battery(line.split(","))
         elif line.startswith("TRC,") and not self.show_trc.isChecked():
             return
         elif line.startswith(("A,", "F,")):
@@ -1127,6 +1146,7 @@ class MainWindow(QtWidgets.QMainWindow):
             except queue.Empty:
                 break
         self._update_link_view()
+        self._update_bat_view()
         self._check_capture_reply()
         if not self.dirty or not self.t_s:
             return
@@ -1175,6 +1195,46 @@ class MainWindow(QtWidgets.QMainWindow):
                 p.disableAutoRange(axis="y")
 
 
+    def _handle_battery(self, parts):
+        if len(parts) != 4:
+            return
+        try:
+            v, state, alarm = int(parts[1]) / 1000.0, int(parts[2]), int(parts[3]) / 1000.0
+        except ValueError:
+            return
+        prev = self.bat[1] if self.bat else None
+        self.bat = (v, state, alarm)
+        self.bat_rx = time.monotonic()
+        if state == 2 and prev != 2:
+            self._log(f"[GCS] CẢNH BÁO PIN YẾU: {v:.2f} V (ngưỡng {alarm:.2f} V) - hạ cánh và thay pin")
+            QtWidgets.QApplication.beep()
+        elif state != 2 and prev == 2:
+            self._log(f"[GCS] Hết cảnh báo pin: {v:.2f} V")
+
+    def _update_bat_view(self):
+        base = "font-family: Consolas, monospace; font-size: 30px; font-weight: bold; padding: 2px 12px;"
+        fresh = self.bat is not None and time.monotonic() - self.bat_rx < BAT_STALE_S
+        if not fresh:
+            text, style = "Pin ---", base + "color: #777777; border: 2px solid #999999;"
+        else:
+            v, state, alarm = self.bat
+            if state == 0:
+                text, style = "Pin: chỉ USB", base + "color: #555555; border: 2px solid #999999;"
+            elif state == 2:
+                on = int(time.monotonic() * 2) % 2 == 0  # flashes at 1 Hz
+                text = f"PIN YẾU {v:5.2f} V"
+                style = base + ("color: white; background: #d00000;" if on else
+                                "color: #d00000; background: #ffd6d6;")
+            else:
+                warn = v < alarm + 0.4  # close to the alarm threshold: amber
+                text = f"Pin {v:5.2f} V"
+                style = base + ("color: white; background: #ef6c00;" if warn else
+                                "color: white; background: #2e7d32;")
+        if self.bat_shown != (text, style):
+            self.bat_shown = (text, style)
+            self.bat_label.setText(text)
+            self.bat_label.setStyleSheet(style)
+
     def _update_arm_view(self):
         d = getattr(self, "last_t", None)
         if not d:
@@ -1192,7 +1252,22 @@ class MainWindow(QtWidgets.QMainWindow):
         self.motor_label.setText(
             "Motor (us): " + "  ".join(f"M{i + 1}{MOTOR_POS[i]} {u:4d}" for i, u in enumerate(us))
             + f"   | ga lệnh {d['thr']:.2f}   chế độ {MODE_TEXT.get(int(d['mode']), '?')}"
+            + self._ch6_text(d)
             + FS_TEXT.get(int(d["fs"]), ""))
+
+    def _ch6_text(self, d):
+        """CH6 switch position vs the mode actually running. Alt Hold engages in flight at z >= 0.3 m, or on the
+        floor through the automatic take-off (stick >= 0.5, takeoff_alt > 0 and a known hover throttle)."""
+        ch6 = getattr(self, "rc_ch6", None)
+        if ch6 is None:
+            return ""
+        if ch6 >= CH6_ALT_MAX:
+            return "   (CH6: Angle)"
+        if int(d["mode"]) in HOLD_MODES:
+            return "   (CH6: Alt Hold)"
+        if not int(d["arm"]):
+            return "   (CH6: Alt Hold - chờ arm; trên sàn: ga ≥ 0,5 = tự cất cánh lên takeoff_alt)"
+        return "   (CH6: Alt Hold - CHƯA BẬT: trên sàn chờ ga ≥ 0,5 để cất cánh, hoặc cần z ≥ 0,3 m hợp lệ)"
 
 
 def main():

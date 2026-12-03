@@ -1,5 +1,5 @@
-// GEP-M10DI GPS on USART3 (PC10 TX -> GPS RX, PC11 RX <- GPS TX; wiring as the legacy code), 115200 8N1 from
-// the .ioc. RX by circular DMA set up here at register level (DMA1_Stream1, no interrupt), polled by task_slow.
+// GEP-M10DI GPS on UART4 (PC10 TX -> GPS RX, PC11 RX <- GPS TX; connector J8), 115200 8N1 (board_h7.c).
+// RX by circular DMA (DMA1_Stream2), polled by task_slow.
 #pragma once
 
 #include <stddef.h>

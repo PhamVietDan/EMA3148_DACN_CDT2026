@@ -13,6 +13,7 @@
 #include "lib/filter.h"
 #include "lib/kalman1d.h"
 #include "lib/mathx.h"
+#include "lib/rcmap.h"
 
 #include "test_common.h"
 
@@ -308,8 +309,26 @@ static void test_sbus(void)
     CHECK(!sbus_decode(f, &out), "bad end byte accepted");
 }
 
+// 3-point throttle map (lib/rcmap.h), the 2026-11-18 stick: 200 / 656 / 1720.
+static void test_thr_map(void)
+{
+    static const uint16_t cal[3] = {200, 656, 1720};
+    CHECK(rc_thr_map(40, cal) == 0.0f && rc_thr_map(200, cal) == 0.0f, "below min not 0");
+    CHECK(fabsf(rc_thr_map(656, cal) - 0.5f) < 1e-6f, "mid not 0.5");
+    CHECK(rc_thr_map(1720, cal) == 1.0f && rc_thr_map(2047, cal) == 1.0f, "above max not 1");
+    CHECK(fabsf(rc_thr_map(428, cal) - 0.25f) < 1e-3f && fabsf(rc_thr_map(1188, cal) - 0.75f) < 1e-3f,
+          "halves not linear: %.3f %.3f", (double)rc_thr_map(428, cal), (double)rc_thr_map(1188, cal));
+    float prev = rc_thr_map(149, cal);
+    for (uint16_t r = 150; r <= 1800; r++) {  // continuous and never decreasing through the middle
+        float v = rc_thr_map(r, cal);
+        CHECK(v >= prev && v - prev < 0.01f, "step at %u: %.4f -> %.4f", (unsigned)r, (double)prev, (double)v);
+        prev = v;
+    }
+}
+
 int main(void)
 {
+    test_thr_map();
     test_sbus();
     test_filters();
     test_notch();

@@ -1,11 +1,11 @@
-// USART1 SBUS receive: circular DMA, frames delimited by the UART IDLE gap between SBUS frames.
+// USART3 SBUS receive (PB11): circular DMA, frames delimited by the UART IDLE gap between SBUS frames.
 #include "bsp/rc_uart.h"
 
 #include <string.h>
 
 #include "FreeRTOS.h"
 #include "task.h"
-#include "usart.h"
+#include "bsp/board_h7.h"
 
 #define DMA_BUF_LEN 64u  // > 2 frames; power of two not required
 
@@ -18,13 +18,35 @@ static uint8_t frame_buf[SBUS_FRAME_LEN];
 static volatile uint32_t frame_seq;
 static volatile rc_uart_stats_t stats;
 
+// RX polarity (H743, 2026-11-21): standard SBUS is inverted (idle low). The F405 board read it as is, so an
+// inverter sat somewhere before its USART; the new carrier wires J5 straight to PB11. The H7 USART can invert
+// RX itself (CR2.RXINV): with no good frame for POLARITY_SWITCH_MS the other polarity is tried, so either
+// receiver output works. Task context only (rc_uart_get_frame).
+#define POLARITY_SWITCH_MS 500u
+static bool rx_inverted;
+static uint32_t last_frame_ms;
+static uint32_t last_switch_ms;
+
 static void start_rx(void)
 {
     last_pos = 0;
     burst_corrupt = false;
-    if (HAL_UARTEx_ReceiveToIdle_DMA(&huart1, dma_buf, DMA_BUF_LEN) == HAL_OK) {
-        __HAL_DMA_DISABLE_IT(huart1.hdmarx, DMA_IT_HT);  // only IDLE matters; fewer interrupts
+    if (HAL_UARTEx_ReceiveToIdle_DMA(&huart_rc, dma_buf, DMA_BUF_LEN) == HAL_OK) {
+        __HAL_DMA_DISABLE_IT(huart_rc.hdmarx, DMA_IT_HT);  // only IDLE matters; fewer interrupts
     }
+}
+
+static void set_polarity(bool inverted)
+{
+    (void)HAL_UART_AbortReceive(&huart_rc);
+    huart_rc.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_RXINVERT_INIT;
+    huart_rc.AdvancedInit.RxPinLevelInvert = inverted ? UART_ADVFEATURE_RXINV_ENABLE : UART_ADVFEATURE_RXINV_DISABLE;
+    if (HAL_UART_Init(&huart_rc) == HAL_OK) {
+        (void)HAL_UARTEx_DisableFifoMode(&huart_rc);
+    }
+    rx_inverted = inverted;
+    stats.rx_inverted = inverted;
+    start_rx();
 }
 
 void rc_uart_start(void)
@@ -34,7 +56,7 @@ void rc_uart_start(void)
 
 void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t size)
 {
-    if (huart != &huart1 || HAL_UARTEx_GetRxEventType(huart) != HAL_UART_RXEVENT_IDLE) {
+    if (huart != &huart_rc || HAL_UARTEx_GetRxEventType(huart) != HAL_UART_RXEVENT_IDLE) {
         return;
     }
     uint16_t pos = (uint16_t)(size % DMA_BUF_LEN);
@@ -56,7 +78,7 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t size)
 // HAL aborts DMA reception on some errors (always on overrun): restart if it is no longer running.
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 {
-    if (huart != &huart1) {
+    if (huart != &huart_rc) {
         return;
     }
     stats.uart_errs++;
@@ -76,6 +98,13 @@ bool rc_uart_get_frame(uint8_t frame[SBUS_FRAME_LEN], uint32_t *seq)
         fresh = true;
     }
     taskEXIT_CRITICAL();
+    uint32_t now = HAL_GetTick();
+    if (fresh) {
+        last_frame_ms = now;
+    } else if (now - last_frame_ms > POLARITY_SWITCH_MS && now - last_switch_ms > POLARITY_SWITCH_MS) {
+        last_switch_ms = now;
+        set_polarity(!rx_inverted);
+    }
     return fresh;
 }
 
@@ -85,5 +114,6 @@ void rc_uart_get_stats(rc_uart_stats_t *st)
     st->frames = stats.frames;
     st->bad_len = stats.bad_len;
     st->uart_errs = stats.uart_errs;
+    st->rx_inverted = stats.rx_inverted;
     taskEXIT_CRITICAL();
 }

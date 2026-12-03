@@ -7,11 +7,12 @@
 #include "bsp/rc_uart.h"
 #include "drivers/sbus.h"
 #include "lib/mathx.h"
+#include "lib/rcmap.h"
 
 static const uint16_t roll_raw[3] = CFG_RC_ROLL_RAW;
 static const uint16_t pitch_raw[3] = CFG_RC_PITCH_RAW;
 static const uint16_t yaw_raw[3] = CFG_RC_YAW_RAW;
-static const uint16_t thr_raw[2] = CFG_RC_THR_RAW;
+static const uint16_t thr_raw[3] = CFG_RC_THR_RAW;
 
 static uint32_t frame_seq;
 static uint32_t last_good_ms;
@@ -60,7 +61,7 @@ void rc_update(uint32_t now_ms)
         rc.arm_sw = f.ch[CFG_RC_CH_ARM] < CFG_RC_SW_LOW_MAX;
         uint16_t mode_raw = f.ch[CFG_RC_CH_MODE];
         rc.mode_sw = (mode_raw < CFG_RC_SW_LOW_MAX) ? 0u : (mode_raw > CFG_RC_SW_HIGH_MIN) ? 2u : 1u;
-        rc.thr = clampf((float)(f.ch[CFG_RC_CH_THR] - thr_raw[0]) / (float)(thr_raw[1] - thr_raw[0]), 0.0f, 1.0f);
+        rc.thr = rc_thr_map(f.ch[CFG_RC_CH_THR], thr_raw);
         if (!f.failsafe) {
             last_good_ms = now_ms;
             have_frame = true;

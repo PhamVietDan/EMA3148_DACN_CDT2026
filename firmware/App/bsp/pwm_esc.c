@@ -1,7 +1,7 @@
-// ESC PWM on TIM3 CH1..CH4 (PA6, PA7, PB0, PB1), 1 us/tick. The only code that writes the CCRs.
+// ESC PWM on TIM3 CH1..CH4 (PC6, PC7, PC8, PC9), 1 us/tick. The only code that writes the CCRs.
 #include "bsp/pwm_esc.h"
 
-#include "tim.h"
+#include "bsp/board_h7.h"
 
 // The ESC needs a low gap after the longest pulse to see a frame boundary (500 Hz would leave none).
 _Static_assert(1000000u / ESC_PWM_HZ >= ESC_MAX_US + 300u, "ESC_PWM_HZ too high for ESC_MAX_US pulses");
@@ -30,7 +30,7 @@ void pwm_esc_init(void)
 {
     // Stop value and period are loaded before the outputs are enabled, so the first pulse is already 900 us.
     esc_emergency_stop();
-    __HAL_TIM_SET_AUTORELOAD(&htim3, 1000000u / ESC_PWM_HZ - 1u);  // 1 MHz tick (PSC 83 on 84 MHz)
+    __HAL_TIM_SET_AUTORELOAD(&htim3, 1000000u / ESC_PWM_HZ - 1u);  // 1 MHz tick (PSC 199 on 200 MHz, board_h7.c)
     TIM3->EGR = TIM_EGR_UG;  // load the preloaded ARR/CCR now instead of at the next 50 Hz update
     last_write_ms = HAL_GetTick();
     HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1);
